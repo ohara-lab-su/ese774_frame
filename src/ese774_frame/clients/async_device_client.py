@@ -21,7 +21,12 @@ from ese774_frame import adapter
 
 class AsyncDeviceClient:
     """
-    api_spec 駆動の非同期クライアント。
+    自動解決と明示 ApiSpec に対応する非同期クライアント。
+
+    DeviceProxy でログ購読を登録すると、要求に購読者のヘッダーが付く。
+    受信と logger への出力は購読オブジェクトが担当する。操作の結果は HTTP で返る。
+    start_log_forwarding() と stop_log_forwarding() は同期式で、機器操作を中断しない。
+    非同期のメソッドと同期のプロパティ取得は同じ購読先を使う。
 
     役割:
     - 呼び出し引数を request_model に合わせて正規化・検証
@@ -131,19 +136,24 @@ class AsyncDeviceClient:
         専用 client class に同名メソッドが定義されている場合は、
         Python の通常の属性解決が先に働くため local override が優先される。
         """
-        if self.__dict__.get("_auto_dispatch", False):
+        # 機器のプロパティとメソッドを優先し、配信操作との名前の衝突を避ける。
+        dynamic = self.__dict__.get("_auto_dispatch", False)
+        if dynamic:
             self._ensure_remote_property_meta()
-            info = self.__dict__.get("_remote_properties", {}).get(name)
-            if info is not None:
-                if not info.get("readable", True):
-                    raise AttributeError(f"remote property is not readable: {name}")
-                return self._get_remote_property(name)
-        else:
-            info = self.__dict__.get("_remote_properties", {}).get(name)
-            if info is not None:
-                if not info.get("readable", True):
-                    raise AttributeError(f"remote property is not readable: {name}")
-                return self._get_remote_property(name)
+        info = self.__dict__.get("_remote_properties", {}).get(name)
+        if info is not None:
+            if not info.get("readable", True):
+                raise AttributeError(f"remote property is not readable: {name}")
+            return self._get_remote_property(name)
+
+        subscription = self.__dict__.get("_log_client")
+        if subscription is not None and name not in self._remote_methods:
+            if name == "log_client":
+                return subscription
+            if name in ("start_log_forwarding", "stop_log_forwarding"):
+                return getattr(subscription, name)
+
+        if not dynamic:
             raise AttributeError(name)
 
         remote_name = name
@@ -451,14 +461,19 @@ class AsyncDeviceClient:
         次回以降の request から新しい timeout を使う。
         """
         self._timeout_sec = timeout_sec
-        self._client = httpx.AsyncClient(timeout=self._timeout_sec)
+        self._client.timeout = httpx.Timeout(self._timeout_sec)
+        self._property_client.timeout = httpx.Timeout(self._timeout_sec)
         self._logger.info(f"[TIMEOUT] {self._timeout_sec}")
 
     async def close(self) -> None:
-        """
-        HTTP client を閉じる
-        """
-        await self._client.aclose()
+        """このクライアントの購読と HTTP 接続を閉じ、サーバーの機器接続は維持する。"""
+        subscription = self.__dict__.pop("_log_client", None)
+        try:
+            if subscription is not None:
+                subscription.close()
+        finally:
+            self._property_client.close()
+            await self._client.aclose()
 
     def local_echo(
         self,

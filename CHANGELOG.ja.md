@@ -1,7 +1,43 @@
 # CHANGELOG
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.en.md)
-[![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.md)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.md)
+[![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.ja.md)
+
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fese774_frame-181717?logo=github)](https://github.com/ohara-lab-su/ese774_frame/)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/ja/)
+[![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/)
+
+## v0.7.0
+
+### HTTP 操作を保ったまま、処理中のログを呼び出し元に届ける
+
+時間のかかる機器操作では、HTTP 応答を待つ間も準備状況や失敗理由を確認したい。
+配信方法を機器ごとに選び、同じ機器を使う他の利用者の操作と区別できるように、
+サーバー起動側とクライアント生成側の役割を整理した。
+
+- 起動側が `FastApiServer.app` と機器のロガーに外部の配信サービスを接続し、
+  その起動・停止を管理する。HTTP サーバーは従来どおり機器と HTTP 経路を管理する。
+  `grpc_frame` を含む配信ライブラリへの依存はない。
+- `register_device_proxy()` に `log_client_factory` を追加した。
+  購読先を HTTP ヘッダーで伝え、受信側が進捗やエラーをクライアントのロガーに渡す。
+  同期・非同期クライアントとプロパティ照会で同じ購読先を使い、
+  `set_timeout()` 後も維持する。
+- 購読登録時は既定で開始する。`forward_logs=False` で開始を保留し、
+  `start_log_forwarding()` と `stop_log_forwarding()` で個別に切り替えられる。
+  `close()` で購読も解放する。自動開始時の例外は警告に留める。
+  サーバーの保存・ローテーション、機器の戻り値と完了条件は変わらない。
+- 従来の登録は HTTP のみで動作し、機器固有の引数を維持する。
+  DeviceProxy の型スタブ生成に `forward_logs` を反映した。
+  HTTP クライアントで使用する `httpx` を依存関係に明記した。
+- サーバーの定型の要求・配送記録を DEBUG に移し、Router の戻り値ログから応答本文を除いた。
+  経路の初期化に失敗した場合は生成済みの機器を解放し、起動側に例外を伝える。
+
+[起動例と表示内容](README.ja.md)・[配信サービスの接続方法](docs/ja/tutorials/ese774_intro.md)
+
+## v0.6.3–0.6.4
+
+- 配布名を `ese774-frame` に整理し、必須依存から PyTango を外しました。
+  この範囲に制御ソースの変更はありません。
 
 ## v0.6.2 - 2026-10-07
 

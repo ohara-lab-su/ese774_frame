@@ -48,6 +48,8 @@ class DeviceRouter:
 
     本クラスは「透過型プロキシ」として振る舞い、
     device_instance の API を HTTP レイヤーに公開する。
+    ルートの選択と呼び出しの定型記録は DEBUG で出力し、戻り値の本体は記録しない。
+    操作の進捗や失敗理由は、それを判断できる機器クラスが logger に記録する。
     """
 
     def __init__(
@@ -388,7 +390,7 @@ class DeviceRouter:
         # 1) 機器固有 Router の明示 override を優先する。
         try:
             target = self._get_router_override_target(method)
-            self._logger.info(f"[Router DYNAMIC CALL] {method}")
+            self._logger.debug(f"[Router DYNAMIC CALL] {method}")
             return target
         except AttributeError:
             pass
@@ -405,7 +407,7 @@ class DeviceRouter:
 
         try:
             target = getattr(self._device, method)
-            self._logger.info(f"[DeviceCtrl DYNAMIC CALL] {method}")
+            self._logger.debug(f"[DeviceCtrl DYNAMIC CALL] {method}")
             return target
         except AttributeError:
             raise HTTPException(
@@ -736,11 +738,11 @@ class DeviceRouter:
             AttributeError: 対象が存在しない場合。
         """
         if hasattr(self, api.name):
-            self._logger.info(f"[Router CALL] {api.name}, path={api.path}")
+            self._logger.debug(f"[Router CALL] {api.name}, path={api.path}")
             return getattr(self, api.name)
 
         if hasattr(self._device, api.name):
-            self._logger.info(f"[DeviceCtrl CALL] {api.name}, path={api.path}")
+            self._logger.debug(f"[DeviceCtrl CALL] {api.name}, path={api.path}")
             return getattr(self._device, api.name)
 
         raise AttributeError(f"No such method/property: {api.name}")
@@ -775,7 +777,7 @@ class DeviceRouter:
             raw_request: Request = None,
         ):
             try:
-                self._logger.info(f"[API CALL] {api.name}")
+                self._logger.debug(f"[API CALL] {api.name}")
 
                 # I/F未定義キーを明示的に422にする
                 req_model = getattr(api, "request_model", None)
@@ -828,10 +830,10 @@ class DeviceRouter:
                         result = await target(*args, **kwargs)
                     else:
                         result = target(*args, **kwargs)
-                    self._logger.info(f"[RETURN method] {api.name} result={result}")
+                    self._logger.debug(f"[RETURN method] {api.name}")
                 else:
                     result = target
-                    self._logger.info(f"[RETURN property] {api.name} result={result}")
+                    self._logger.debug(f"[RETURN property] {api.name}")
 
                 return self._wrap_response(result, api)
 
