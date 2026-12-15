@@ -4,10 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ese774-frame"
-
-version = "0.6.4"
-
-description = "REST communication framework for transparent access to Python device classes via FastAPI servers and synchronous/asynchronous clients."
+version = "0.7.0"
+description = "Expose Python devices over FastAPI and HTTP with synchronous and asynchronous proxies and optional per-client operation logs."
 authors = [
     { name = "Kengo NAKADA", email = "kengo.nakada@email.com" }
 ]
@@ -18,6 +16,7 @@ dependencies = [
     "xlogger-py",
     #
     "fastapi",
+    "httpx",
     "uvicorn",
     "pydantic",
     "sphinx",

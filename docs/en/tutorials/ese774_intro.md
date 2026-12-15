@@ -1,8 +1,12 @@
 # Tutorial
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/ese774_frame/en/tutorials/ese774_intro.html) [![ja](https://img.shields.io/badge/lang-ja-blue.svg)](https://ohara-lab-su.github.io/ese774_frame/ja/tutorials/ese774_intro.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/ese774_frame/en/tutorials/ese774_intro.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/ese774_frame/ja/tutorials/ese774_intro.html)
 
-This tutorial describes the basic v0.6.1 usage of `ese774_frame`.
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fese774_frame-181717?logo=github)](https://github.com/ohara-lab-su/ese774_frame/)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/en/)
+[![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+
+This tutorial describes the basic v0.7.0 usage of `ese774_frame`.
 
 The primary configuration now uses fully automatic dispatch with `api_spec=None`. Pydantic request models and `ApiSpec`
 are optional and are used when an explicit HTTP/OpenAPI contract is required.
@@ -223,6 +227,85 @@ print(client.add(1, 2))
 
 Device-specific client classes can still be registered through `sync_client_cls` / `async_client_cls`. If they are
 omitted, the framework standard clients are used.
+
+## Receiving operation logs
+
+To show progress during a long operation, deliver log records independently of
+the HTTP response. The device reports progress and errors to the logger it
+received at startup. The application selects the delivery service. Skip this
+section for ordinary HTTP use.
+
+### Combine delivery with the HTTP server
+
+The [README examples](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.md)
+use `ese774_frame` 0.7.0 and `grpc_frame` 0.7.0. Both environments must support
+`from grpc_frame import LogServer, LogClient`. With adjacent source trees,
+prepare each project's dependencies and use `PYTHONPATH=src:../grpc_frame/src`
+in both terminals from the `ese774_frame` project root.
+
+1. Create one server logger for `FastApiServer` and `LogServer`. Associate
+   records with requests using `logs.attach(server.app)`. Call `logs.start()`
+   before `server.run(...)` and `logs.stop()` in `finally`.
+2. Register the subscription factory in the device package. `DeviceProxy`
+   supplies the device configuration as `config`, the resolved HTTP address
+   as `base_url` and the client logger as `logger`. Match the delivery port
+   to the service.
+3. Both clients send the subscription's `headers` with HTTP requests,
+   including property reads on the asynchronous client. Updating the HTTP
+   timeout with `set_timeout()` preserves the subscription.
+
+### Connect another delivery service
+
+This example assumes an existing service with a `config.log_service.subscription(...)`
+method. The method and header name are illustrative. Also set `SERVER_IP` and
+`SERVER_PORT` on the configuration for HTTP.
+
+```python
+from uuid import uuid4
+
+from ese774_frame import register_device_proxy
+
+
+def create_logs(*, config, base_url, logger):
+    if config is None:
+        return None
+    return config.log_service.subscription(
+        headers={"X-Log-Subscriber": uuid4().hex},
+        logger=logger,
+    )
+
+
+register_device_proxy(
+    "SimpleCtrl",
+    object_name="simple",
+    log_client_factory=create_logs,
+)
+```
+
+- Read `X-Log-Subscriber` at request entry on the server. Associate records
+  with the subscriber only within that request and clear the association
+  even on exceptions. Keep startup and worker records local when their
+  destination is unknown. An identifier does not authenticate a subscriber.
+- Return a subscription with the same identifier in `headers`. Deliver
+  messages to `logger` at their original severity. An external service that
+  broadcasts to everyone cannot provide isolation by itself. Returning
+  `None` from the factory selects HTTP alone.
+- Provide synchronous `start_log_forwarding()`, `stop_log_forwarding()` and
+  `close()` methods. Automatic startup is the default. Pass `forward_logs=False`
+  to defer it until `client.start_log_forwarding()`. Calling
+  `client.stop_log_forwarding()` pauses that subscription only. Device
+  operations take priority on a name collision. In that case, use
+  `client.log_client.stop_log_forwarding()` to control delivery.
+- Use `client.close()` or `await client.close()` to release the subscription
+  and HTTP resources. Reconnection and replay depend on the delivery service.
+
+### Verify delivery
+
+Connect two clients and request different sample counts concurrently. Each
+client should see only its own count. Pause one subscription and repeat.
+Both HTTP results should arrive and both operations should remain in the
+server log. For missing messages check the delivery address, the identifier
+and the log levels at both ends.
 
 ## Use a device-specific Router when necessary
 

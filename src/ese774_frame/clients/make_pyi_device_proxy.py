@@ -36,14 +36,14 @@ def make_pyi_device_proxy(
 
     ``api_spec`` で client pyi を生成した場合も、``device_class`` から完全自動で
     client pyi を生成した場合も、この関数の呼び方は同じ。
+    ログ購読を登録した機器は生成時の forward_logs で自動開始を選択できる。
+    購読の有無によって機器クライアントの戻り型は変化しない。
     """
     names = _literal_values(device_names)
 
-    default_client = (
-        async_client_class
-        if default_async_mode
-        else sync_client_class
-    )
+    default_client = sync_client_class
+    if default_async_mode:
+        default_client = async_client_class
 
     lines = [
         "from __future__ import annotations",
@@ -56,27 +56,31 @@ def make_pyi_device_proxy(
         (
             f"def {proxy_name}("
             f"device_class: Literal[{names}], "
-            "*args: Any, async_mode: Literal[True], **kwargs: Any"
+            "*args: Any, async_mode: Literal[True], "
+            "forward_logs: bool = True, **kwargs: Any"
             f") -> {async_client_class}: ..."
         ),
         "@overload",
         (
             f"def {proxy_name}("
             f"device_class: Literal[{names}], "
-            "*args: Any, async_mode: Literal[False], **kwargs: Any"
+            "*args: Any, async_mode: Literal[False], "
+            "forward_logs: bool = True, **kwargs: Any"
             f") -> {sync_client_class}: ..."
         ),
         "@overload",
         (
             f"def {proxy_name}("
             f"device_class: Literal[{names}], "
-            "*args: Any, async_mode: None = None, **kwargs: Any"
+            "*args: Any, async_mode: None = None, "
+            "forward_logs: bool = True, **kwargs: Any"
             f") -> {default_client}: ..."
         ),
         (
             f"def {proxy_name}("
             "device_class: str, *args: Any, "
-            "async_mode: bool | None = None, **kwargs: Any"
+            "async_mode: bool | None = None, "
+            "forward_logs: bool = True, **kwargs: Any"
             f") -> {async_client_class} | {sync_client_class}: ..."
         ),
     ]

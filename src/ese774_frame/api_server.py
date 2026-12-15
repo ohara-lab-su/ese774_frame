@@ -24,9 +24,11 @@ class FastApiServer:
     """
     device/router/api_spec を束ねて FastAPI アプリを構築・実行する。
 
-    lifecycle:
-    - 起動: device 生成 -> router 生成 -> route 登録
-    - 停止: device.disconnect があれば呼び出し
+    起動時に機器を一度生成して Router を登録し、終了時に機器の disconnect を呼ぶ。
+    操作と戻り値は HTTP で運ぶ。ログの配信方式と配信先は起動側が選択する。
+    要求と購読者を対応付ける場合は run() の前に公開属性 app にミドルウェアを
+    登録し、機器に渡す logger と配信サービスを起動側で結び付ける。
+    配信サービスの起動と停止も起動側が担当する。
     """
 
     def __init__(
@@ -78,7 +80,8 @@ class FastApiServer:
         """
         FastAPI lifespan ハンドラ。
 
-        起動時に device/router を初期化し、終了時に disconnect を実行する。
+        起動時に device/router を初期化する。Router の登録に失敗した場合は
+        生成済みの機器を解放して例外を伝える。正常終了時にも同じ解放処理を通る。
         """
         try:
             # デバイス初期化
@@ -182,6 +185,7 @@ class FastApiServer:
             self.logger.error(e)
         except Exception as e:
             self.logger.error(e)
+            raise
         finally:
             self.logger.info(f"{self.lifespan_msg_prefix} 解放中...")
             disconnect = getattr(self._device, "disconnect", None)

@@ -26,6 +26,13 @@
 - client / router / `DeviceProxy` 用 `.pyi` の生成
 - Pydantic + `ApiSpec` による明示 API 定義
 - FastAPI / OpenAPI
+- [呼び出した機器の進捗・エラーをクライアントで表示](#操作中のログを呼び出し元の-deviceproxy-に届ける)
+
+## インストール
+
+```bash
+pip install ese774-frame
+```
 
 ## 基本構造
 
@@ -242,7 +249,7 @@ server = FastApiServer(
 from ese774_frame.clients import SyncDeviceClient
 
 client = SyncDeviceClient(
-    server_host="127.0.0.1",
+    server_ip="127.0.0.1",
     server_port=8000,
     api_spec=None,
     object_name="simple",
@@ -259,7 +266,7 @@ Async client では method call を `await` する。
 from ese774_frame.clients import AsyncDeviceClient
 
 client = AsyncDeviceClient(
-    server_host="127.0.0.1",
+    server_ip="127.0.0.1",
     server_port=8000,
     api_spec=None,
     object_name="simple",
@@ -305,6 +312,165 @@ print(client.ping())
 ```
 
 機器固有 client class を登録しない場合は、フレーム標準の `SyncDeviceClient` / `AsyncDeviceClient` を使用する。
+
+## 操作中のログを呼び出し元の DeviceProxy に届ける
+
+長い測定では、HTTP の応答を待つ間にも、機器が準備中なのか、測定を始めたのか、
+どこで異常が起きたのかを知りたい。v0.7.0 では、制御クラスがいつものロガーに書いた
+進捗やエラーを、操作を依頼したクライアントのロガーにも届けられる。
+利用者は従来どおり `client.measure(3)` を呼ぶ。機器メソッドへの引数追加や、
+ログを受け取るためのポーリングは要らない。
+
+### HTTP と配信サービスの分担
+
+1. サーバーの起動側が配信サービスを選び、HTTP アプリケーションと機器のロガーに接続する。
+   `FastApiServer` は機器の生成・解放と HTTP の受付を担当する。
+2. 機器パッケージが `register_device_proxy()` に `log_client_factory` を登録する。
+   `DeviceProxy` は生成時に購読を一つ作り、購読先を識別するヘッダーを HTTP 要求に付ける。
+3. 配信サービスは要求の処理中に出たログと識別子を対応付ける。対応する購読側が
+   ログを受け取り、クライアントのロガーに渡す。表示やファイル出力はそのロガーの設定に従う。
+4. 結果は従来どおり HTTP で返る。ログの到着順や有無から操作の完了を判断しない。
+   購読を止めても、機器の処理とサーバーのローカル保存は続く。
+
+`ese774_frame` は配信方式を指定しない。以下の `grpc_frame` のほか、
+要求ごとに配信先を識別し、受信した記録をロガーに渡せる既存の配信サービスも使える。
+[別の配信サービスを接続する手順](docs/ja/tutorials/ese774_intro.md) に
+購読オブジェクトの仕様と実装例を示す。
+
+### 起動例 1　サーバーで HTTP とログ配信を開始する
+
+以下は `grpc_frame` の `LogServer` と `LogClient` を使う例である。
+両方を利用できる環境で、次の二つの例を別々の端末から順に実行する。
+機器の代わりに 0.3 秒待つため実機は不要。HTTP は 8000 番、ログ配信は 50054 番を使う。
+
+```python
+import asyncio
+import logging
+
+from ese774_frame import FastApiServer
+from grpc_frame import LogServer
+from x_logger import XLogger
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+
+
+class SimpleCtrl:
+    def __init__(self, logger):
+        self._logger = logger
+
+    async def measure(self, count: int) -> int:
+        self._logger.info(f"Measuring {count} samples")
+        await asyncio.sleep(0.3)
+        return count
+
+
+logger = XLogger(
+    log_level="info",
+    logger_name="simple_server",
+    log_mode="rotate",
+    log_name="simple_server.log",
+)
+server = FastApiServer(
+    device_cls=SimpleCtrl,
+    router_cls=None,
+    config=None,
+    object_name="simple",
+    logger=logger,
+)
+logs = LogServer(host="127.0.0.1", port=50054, logger=logger)
+logs.attach(server.app)
+logs.start()
+try:
+    server.run(host="127.0.0.1", port=8000)
+finally:
+    logs.stop()
+```
+
+配信を使わない構成では `LogServer` の import と生成・接続・起動・停止を省き、
+`server.run(host="127.0.0.1", port=8000)` だけを呼ぶ。
+`FastApiServer` が配信ポートを開くことはない。
+
+### 起動例 2　クライアントで受信し、購読を停止・再開する
+
+```python
+import logging
+from urllib.parse import urlsplit
+
+from ese774_frame import DeviceProxy, register_device_proxy
+from grpc_frame import LogClient
+from x_logger import XLogger
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def create_logs(*, config, base_url, logger):
+    return LogClient(host=urlsplit(base_url).hostname, port=50054, logger=logger)
+
+
+register_device_proxy(
+    "SimpleCtrl",
+    object_name="simple",
+    log_client_factory=create_logs,
+)
+logger = XLogger(log_level="info", logger_name="simple_client")
+client = DeviceProxy(
+    "SimpleCtrl",
+    server_ip="127.0.0.1",
+    server_port=8000,
+    async_mode=False,
+    logger=logger,
+)
+try:
+    result = client.measure(3)
+    logger.info(f"Result = {result}")
+    client.stop_log_forwarding()
+    client.measure(4)
+    client.start_log_forwarding()
+    client.measure(5)
+finally:
+    client.close()
+```
+
+クライアントの画面には `Measuring 3 samples` と `Measuring 5 samples` が届き、
+`Result = 3` はクライアント自身が記録する。停止中の `Measuring 4 samples` は
+再開時にも再送されない。サーバーの `simple_server.log` には 3 回分とも記録される。
+`logger=` は出力先を決める。購読の有無はロガーの指定と独立している。
+
+### 非同期クライアントと従来の利用方法
+
+上のクライアント例で登録とロガー生成までを共通にし、以降を次のように置き換える。
+`forward_logs=False` は生成時の購読開始を保留する。開始・停止は両クライアントで
+同期呼び出しであり、非同期版の機器操作と終了処理には `await` を付ける。
+
+```python
+import asyncio
+
+
+async def main():
+    client = DeviceProxy(
+        "SimpleCtrl",
+        server_ip="127.0.0.1",
+        server_port=8000,
+        async_mode=True,
+        logger=logger,
+        forward_logs=False,
+    )
+    try:
+        client.start_log_forwarding()
+        result = await client.measure(6)
+        logger.info(f"Result = {result}")
+    finally:
+        await client.close()
+
+
+asyncio.run(main())
+```
+
+購読を登録しない既存の機器は HTTP だけで利用できる。`grpc_frame` は不要で、
+機器固有クライアントへの引数も従来どおり渡る。購読を登録した場合も、
+自動開始時の例外は警告として記録し、HTTP 操作を継続できる。
+この扱いは Factory 自体の設定・生成エラーには適用されない。
 
 ## `.pyi` 生成
 
@@ -369,20 +535,12 @@ make_pyi_device_router(
 from ese774_frame.clients.make_pyi_device_proxy import make_pyi_device_proxy
 
 make_pyi_device_proxy(
-    filename=str(root / "__init__.pyi"),
-    import_lines=[
-        "from server.clients import SyncSimpleClient",
-        "from server.clients import AsyncSimpleClient",
-    ],
-    device_class="SimpleCtrl",
-    aliases=["simple"],
-    sync_client_class_name="SyncSimpleClient",
-    async_client_class_name="AsyncSimpleClient",
-    all_names=[
-        "SyncSimpleClient",
-        "AsyncSimpleClient",
-        "DeviceProxy",
-    ],
+    filename="__init__.pyi",
+    device_names=["SimpleCtrl", "simple"],
+    async_client_module="server.clients",
+    async_client_class="AsyncSimpleClient",
+    sync_client_module="server.clients",
+    sync_client_class="SyncSimpleClient",
 )
 ```
 
@@ -390,7 +548,7 @@ make_pyi_device_proxy(
 
 ## チュートリアル
 
-最小構成から server、client、`DeviceProxy`、`.pyi` 生成までの手順は [TUTORIAL.ja.md](TUTORIAL.ja.md) を参照。
+最小構成から server、client、`DeviceProxy`、`.pyi` 生成までの手順は [Tutorial](docs/ja/tutorials/ese774_intro.md) を参照。
 
 ## 作者
 
