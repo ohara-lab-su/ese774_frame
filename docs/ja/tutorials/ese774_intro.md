@@ -1,8 +1,12 @@
 # チュートリアル
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/ese774_frame/en/tutorials/ese774_intro.html) [![ja](https://img.shields.io/badge/lang-ja-blue.svg)](https://ohara-lab-su.github.io/ese774_frame/ja/tutorials/ese774_intro.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/ese774_frame/en/tutorials/ese774_intro.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/ese774_frame/ja/tutorials/ese774_intro.html)
 
-このセクションでは、v0.6.1 時点の `ese774_frame` の基本的な使い方を説明する。
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fese774_frame-181717?logo=github)](https://github.com/ohara-lab-su/ese774_frame/)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/ja/)
+[![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/)
+
+このセクションでは、v0.7.0 時点の `ese774_frame` の基本的な使い方を説明する。
 
 現在は `api_spec=None` の完全自動 dispatch を基本形とする。Pydantic request model と `ApiSpec` は必須ではなく、明示的な
 HTTP/OpenAPI 契約が必要な場合に使用する。
@@ -261,6 +265,81 @@ print(client.get_state())
 
 機器固有の Sync / Async client class が必要な場合は、`register_device_proxy()` の `sync_client_cls` / `async_client_cls`
 に登録できる。未指定の場合は Framework 標準 client が使用される。
+
+## 操作ログを呼び出し元で受け取る
+
+測定や初期化の途中経過を表示するときは、機器が出すログを HTTP の応答と独立に届ける。
+機器クラスは、起動側から渡されたロガーに進捗や失敗理由を書く。
+配信先の選択は機器クラスの外で行う。通常の HTTP 利用では、この節の設定は不要である。
+
+### 配信サービスと HTTP サーバーを組み合わせる
+
+[README の二つの起動例](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.ja.md)
+では、`ese774_frame` 0.7.0 と `grpc_frame` 0.7.0 の組み合わせを使う。
+通常の HTTP 環境に加え、サーバーとクライアントの両方で
+`from grpc_frame import LogServer, LogClient` が使えるようにする。
+隣接するソースツリーで試す場合、各パッケージの依存を用意し、両端末で
+`PYTHONPATH=src:../grpc_frame/src` を設定して `ese774_frame` 直下で実行する。
+
+1. 起動側でロガーを一度生成し、`FastApiServer` と `LogServer` に渡す。
+   `logs.attach(server.app)` で HTTP 要求とログを対応付ける。
+   `logs.start()` の後に `server.run(...)` を呼び、`finally` で `logs.stop()` を実行する。
+2. クライアントでは機器登録時に購読の生成関数を指定する。`DeviceProxy` が生成関数に渡す
+   `config` は機器の設定、`base_url` は解決済みの HTTP 接続先、
+   `logger` はクライアントで使用するロガーである。ログ配信のポートは配信側と合わせる。
+3. 同期・非同期とも、購読オブジェクトの `headers` が各要求に付く。
+   非同期版のプロパティ照会にも同じヘッダーを使う。`set_timeout()` で
+   HTTP の待ち時間を変えても購読は維持される。
+
+### 別の配信サービスを使う場合
+
+次は、既存の配信サービスが `config.log_service.subscription(...)` を提供すると
+仮定した接続例である。この関数とヘッダー名は例示であり、フレームの固定仕様ではない。
+設定には HTTP 接続用の `SERVER_IP`、`SERVER_PORT` も指定する。
+
+```python
+from uuid import uuid4
+
+from ese774_frame import register_device_proxy
+
+
+def create_logs(*, config, base_url, logger):
+    if config is None:
+        return None
+    return config.log_service.subscription(
+        headers={"X-Log-Subscriber": uuid4().hex},
+        logger=logger,
+    )
+
+
+register_device_proxy(
+    "SimpleCtrl",
+    object_name="simple",
+    log_client_factory=create_logs,
+)
+```
+
+- サーバーの配信サービスは、要求の開始時に `X-Log-Subscriber` を読み、
+  その要求を実行する範囲でのみ記録に識別子を付け、対応する購読者へ送る。
+  終了時は例外時も含めて対応を解除する。要求外の起動ログや別スレッドの記録は、
+  宛先が分からなければ転送しない。識別子は認証の代わりにはならない。
+- 購読側は `headers` に同じ識別子を保持し、受信したメッセージを元のレベルで
+  `logger` に渡す。配信サービスが全員に配信する場合、フレームだけでは宛先を分離できない。
+  `None` を返した場合は HTTP のみを使う。
+- 購読オブジェクトには同期式の `start_log_forwarding()`、`stop_log_forwarding()`、
+  `close()` を用意する。自動開始は既定で有効。`forward_logs=False` で生成後、
+  `client.start_log_forwarding()` で開始できる。`client.stop_log_forwarding()` は
+  そのクライアントの購読だけを止める。同名の機器操作があるときは機器操作が優先されるため、
+  `client.log_client.stop_log_forwarding()` のように購読先を明示する。
+- 最後に `client.close()` または `await client.close()` で購読と HTTP を閉じる。
+  通信断の再接続や過去ログの再送は配信サービスの仕様に従う。
+
+### 動作を確認する
+
+同じサーバーに二つのクライアントを接続し、異なる測定数で同時に呼び出す。
+それぞれに自分の測定数だけが表示されることを確認する。片方の購読を停止して再実行し、
+両方に HTTP の結果が返り、サーバーのログに両方の測定が残ることを確認する。
+クライアントに記録が届かない場合は配信先、識別子、両端の出力レベルを確認する。
 
 ## 機器固有 Router が必要な場合
 

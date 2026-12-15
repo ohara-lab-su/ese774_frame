@@ -1,7 +1,11 @@
 # Ese774 Frame (FastAPI Frame)
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.en.md)
-[![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.md)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.md)
+[![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.ja.md)
+
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fese774_frame-181717?logo=github)](https://github.com/ohara-lab-su/ese774_frame/)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/en/)
+[![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
 `ese774_frame` is a communication frame for exposing Python device-control classes through FastAPI/HTTP while allowing
 clients to use an interface close to the original control class.
@@ -23,6 +27,13 @@ Main features include:
 - `.pyi` generation for clients, Routers, and `DeviceProxy`
 - explicit API definitions using Pydantic + `ApiSpec`
 - FastAPI / OpenAPI integration
+- [Progress and errors for the calling client](#deliver-operation-logs-to-the-calling-deviceproxy)
+
+## Installation
+
+```bash
+pip install ese774-frame
+```
 
 ## Architecture
 
@@ -247,7 +258,7 @@ For automatic dispatch, specify `api_spec=None` and `object_name`.
 from ese774_frame.clients import SyncDeviceClient
 
 client = SyncDeviceClient(
-    server_host="127.0.0.1",
+    server_ip="127.0.0.1",
     server_port=8000,
     api_spec=None,
     object_name="simple",
@@ -264,7 +275,7 @@ Method calls on the Async client are awaited.
 from ese774_frame.clients import AsyncDeviceClient
 
 client = AsyncDeviceClient(
-    server_host="127.0.0.1",
+    server_ip="127.0.0.1",
     server_port=8000,
     api_spec=None,
     object_name="simple",
@@ -312,6 +323,171 @@ print(client.ping())
 
 If device-specific client classes are not registered, the frame falls back to its standard `SyncDeviceClient` /
 `AsyncDeviceClient`.
+
+## Deliver operation logs to the calling DeviceProxy
+
+During a long measurement the caller may need to know when preparation ends,
+when acquisition starts or where an error occurred. Since v0.7.0 the caller can
+see progress and errors from the device logger while waiting for the HTTP
+response. Application code still calls `client.measure(3)`. The device method
+needs no extra arguments and the caller does not poll for messages.
+
+### How HTTP and log delivery work together
+
+1. The server entry point connects a delivery service to the HTTP application
+   and the device logger. `FastApiServer` manages the device lifetime and HTTP.
+2. The device package registers a `log_client_factory` with `register_device_proxy()`.
+   Each `DeviceProxy` creates a subscription and sends its identifying headers
+   with HTTP requests.
+3. The delivery service associates records emitted during a request with its
+   subscription. The receiving component passes them to the client logger,
+   whose configuration determines console and file output.
+4. The result still comes back over HTTP. Log timing and delivery do not
+   determine completion. Pausing delivery leaves the device operation and
+   server file logging running.
+
+`ese774_frame` leaves transport selection to the application. The example uses
+`grpc_frame`. Other services can associate records with a caller and deliver
+them to its logger using the same [subscription contract and example](docs/en/tutorials/ese774_intro.md).
+
+### Example 1. Start HTTP and log delivery in one server process
+
+Use an environment with `LogServer` and `LogClient` from `grpc_frame`.
+Run the two examples in separate terminals, starting the server first.
+The example waits 0.3 seconds in place of hardware. HTTP uses port 8000
+and log delivery uses port 50054.
+
+```python
+import asyncio
+import logging
+
+from ese774_frame import FastApiServer
+from grpc_frame import LogServer
+from x_logger import XLogger
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+
+
+class SimpleCtrl:
+    def __init__(self, logger):
+        self._logger = logger
+
+    async def measure(self, count: int) -> int:
+        self._logger.info(f"Measuring {count} samples")
+        await asyncio.sleep(0.3)
+        return count
+
+
+logger = XLogger(
+    log_level="info",
+    logger_name="simple_server",
+    log_mode="rotate",
+    log_name="simple_server.log",
+)
+server = FastApiServer(
+    device_cls=SimpleCtrl,
+    router_cls=None,
+    config=None,
+    object_name="simple",
+    logger=logger,
+)
+logs = LogServer(host="127.0.0.1", port=50054, logger=logger)
+logs.attach(server.app)
+logs.start()
+try:
+    server.run(host="127.0.0.1", port=8000)
+finally:
+    logs.stop()
+```
+
+For HTTP alone, omit the `LogServer` import, setup and shutdown and call
+`server.run(host="127.0.0.1", port=8000)` directly. `FastApiServer` opens
+no log delivery port on its own.
+
+### Example 2. Receive, pause and resume logs on the client
+
+```python
+import logging
+from urllib.parse import urlsplit
+
+from ese774_frame import DeviceProxy, register_device_proxy
+from grpc_frame import LogClient
+from x_logger import XLogger
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def create_logs(*, config, base_url, logger):
+    return LogClient(host=urlsplit(base_url).hostname, port=50054, logger=logger)
+
+
+register_device_proxy(
+    "SimpleCtrl",
+    object_name="simple",
+    log_client_factory=create_logs,
+)
+logger = XLogger(log_level="info", logger_name="simple_client")
+client = DeviceProxy(
+    "SimpleCtrl",
+    server_ip="127.0.0.1",
+    server_port=8000,
+    async_mode=False,
+    logger=logger,
+)
+try:
+    result = client.measure(3)
+    logger.info(f"Result = {result}")
+    client.stop_log_forwarding()
+    client.measure(4)
+    client.start_log_forwarding()
+    client.measure(5)
+finally:
+    client.close()
+```
+
+`simple_client` receives `Measuring 3 samples` and `Measuring 5 samples`.
+The client writes `Result = 3` itself. This service does not replay
+`Measuring 4 samples` after resuming. The server records all three calls in
+`simple_server.log`. The `logger=` argument selects the output destination
+independently of subscription startup.
+
+### Asynchronous clients and existing applications
+
+Keep the registration and logger setup above and replace the rest of the
+client example with the following code. `forward_logs=False` defers startup.
+Both clients start and stop subscriptions synchronously. Await device
+operations and shutdown on the asynchronous client.
+
+```python
+import asyncio
+
+
+async def main():
+    client = DeviceProxy(
+        "SimpleCtrl",
+        server_ip="127.0.0.1",
+        server_port=8000,
+        async_mode=True,
+        logger=logger,
+        forward_logs=False,
+    )
+    try:
+        client.start_log_forwarding()
+        result = await client.measure(6)
+        logger.info(f"Result = {result}")
+    finally:
+        await client.close()
+
+
+asyncio.run(main())
+```
+
+Existing registrations without a subscription keep using HTTP alone without
+`grpc_frame`. Custom clients receive their original arguments. When automatic
+subscription startup raises an exception, the client logs a warning and
+remains available for HTTP. Errors constructing the subscription itself can
+still propagate to the caller.
 
 ## `.pyi` generation
 
@@ -379,20 +555,12 @@ Generate overloads in the device package's `__init__.pyi` to provide the IDE wit
 from ese774_frame.clients.make_pyi_device_proxy import make_pyi_device_proxy
 
 make_pyi_device_proxy(
-    filename=str(root / "__init__.pyi"),
-    import_lines=[
-        "from server.clients import SyncSimpleClient",
-        "from server.clients import AsyncSimpleClient",
-    ],
-    device_class="SimpleCtrl",
-    aliases=["simple"],
-    sync_client_class_name="SyncSimpleClient",
-    async_client_class_name="AsyncSimpleClient",
-    all_names=[
-        "SyncSimpleClient",
-        "AsyncSimpleClient",
-        "DeviceProxy",
-    ],
+    filename="__init__.pyi",
+    device_names=["SimpleCtrl", "simple"],
+    async_client_module="server.clients",
+    async_client_class="AsyncSimpleClient",
+    sync_client_module="server.clients",
+    sync_client_class="SyncSimpleClient",
 )
 ```
 
@@ -402,7 +570,7 @@ Device-specific typing is supplied only by the `.pyi` file.
 ## Tutorial
 
 For a step-by-step example covering the server, clients, `DeviceProxy`, and `.pyi` generation,
-see [TUTORIAL.md](TUTORIAL.md).
+see [Tutorial](docs/en/tutorials/ese774_intro.md).
 
 ## Author
 

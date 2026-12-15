@@ -1,7 +1,46 @@
 # CHANGELOG
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.en.md)
-[![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.md)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.md)
+[![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://github.com/ohara-lab-su/ese774_frame/blob/main/CHANGELOG.ja.md)
+
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fese774_frame-181717?logo=github)](https://github.com/ohara-lab-su/ese774_frame/)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/en/)
+[![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+
+## v0.7.0
+
+### Deliver progress to the calling client while an HTTP operation runs
+
+Long operations often need progress and error reporting before the HTTP
+response arrives. Server startup and proxy creation now let device packages
+choose a delivery service and distinguish callers sharing a device.
+
+- The application connects its service to `FastApiServer.app` and the device
+  logger and manages service startup and shutdown. The HTTP server manages
+  the device and HTTP routes. No delivery library, including `grpc_frame`,
+  is required.
+- `register_device_proxy()` accepts `log_client_factory`. HTTP headers identify
+  the subscriber. The receiver delivers progress and errors to the client
+  logger. Both clients retain the subscription for property reads and after
+  `set_timeout()`.
+- Registered subscriptions start by default. Defer startup with
+  `forward_logs=False`, use `start_log_forwarding()` and `stop_log_forwarding()`
+  per client and release the subscription with `close()`. Automatic startup
+  exceptions produce a warning. Server file rotation, operation results and
+  completion semantics remain unchanged.
+- Existing registrations retain HTTP-only operation and custom arguments.
+  Generated proxy stubs include `forward_logs`. The package now explicitly
+  declares the existing HTTP client dependency `httpx`.
+- Routine server request and routing diagnostics moved to DEBUG. Router return
+  logs omit response bodies. Route initialization failures release the
+  device and propagate the startup exception.
+
+[Examples and output](README.md) · [Connecting a delivery service](docs/en/tutorials/ese774_intro.md)
+
+## v0.6.3–0.6.4
+
+- Normalized the distribution name to `ese774-frame` and removed the
+  PyTango requirement. Device control sources were unchanged.
 
 ## v0.6.1 - 2026-10-07
 
