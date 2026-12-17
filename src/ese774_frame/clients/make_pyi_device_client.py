@@ -7,6 +7,7 @@ https://github.com/shimane-dev, https://github.com/kengo-nakada
 kengo.nakada@mat.shimane-u.ac.jp, kengo.nakada@gmail.com
 """
 
+from typing import List
 from collections import defaultdict
 import inspect
 import types
@@ -178,7 +179,7 @@ def _format_parameter(param: inspect.Parameter) -> str:
     return f"{param.name}{annotation}{default}"
 
 
-def _signature_parameters(sig: inspect.Signature, drop_first: bool) -> list[str]:
+def _signature_parameters(sig: inspect.Signature, drop_first: bool) -> List[str]:
     """inspect.Signature から self を除いた pyi 引数列を作る。"""
     params = list(sig.parameters.values())
 

@@ -6,7 +6,7 @@
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/ja/)
 [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/)
 
-このセクションでは、v0.7.0 時点の `ese774_frame` の基本的な使い方を説明する。
+このセクションでは、v0.7.1 時点の `ese774_frame` の基本的な使い方を説明する。
 
 現在は `api_spec=None` の完全自動 dispatch を基本形とする。Pydantic request model と `ApiSpec` は必須ではなく、明示的な
 HTTP/OpenAPI 契約が必要な場合に使用する。
@@ -182,6 +182,9 @@ client.name = "renamed"
 
 ## client 用 pyi を生成する
 
+v0.7.1 では、生成器の読み込み時に `list[str]` の評価で発生する
+`TypeError` を修正した。生成手順は同じで、既存の `.pyi` はそのまま使える。
+
 完全自動 dispatch は実行時に API を解決するため、そのままでは IDE が device 固有 method の型を静的に推論できない。
 
 `make_pyi_device_client()` に `device_class` を渡すと、制御クラスの public method/property から stub を生成できる。
@@ -275,7 +278,7 @@ print(client.get_state())
 ### 配信サービスと HTTP サーバーを組み合わせる
 
 [README の二つの起動例](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.ja.md)
-では、`ese774_frame` 0.7.0 と `grpc_frame` 0.7.0 の組み合わせを使う。
+では、`ese774_frame` 0.7.1 と `grpc_frame` 0.6.2 の組み合わせを使う。
 通常の HTTP 環境に加え、サーバーとクライアントの両方で
 `from grpc_frame import LogServer, LogClient` が使えるようにする。
 隣接するソースツリーで試す場合、各パッケージの依存を用意し、両端末で

@@ -352,7 +352,8 @@ them to its logger using the same [subscription contract and example](docs/en/tu
 
 ### Example 1. Start HTTP and log delivery in one server process
 
-Use an environment with `LogServer` and `LogClient` from `grpc_frame`.
+These examples use `ese774_frame` 0.7.1 with `LogServer` and `LogClient`
+from `grpc_frame` 0.6.2.
 Run the two examples in separate terminals, starting the server first.
 The example waits 0.3 seconds in place of hardware. HTTP uses port 8000
 and log delivery uses port 50054.

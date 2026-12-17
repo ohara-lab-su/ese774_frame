@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ese774-frame"
-version = "0.7.0"
+version = "0.7.1"
 description = "Expose Python devices over FastAPI and HTTP with synchronous and asynchronous proxies and optional per-client operation logs."
 authors = [
     { name = "Kengo NAKADA", email = "kengo.nakada@email.com" }
