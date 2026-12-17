@@ -6,7 +6,7 @@
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/en/)
 [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
-This tutorial describes the basic v0.7.0 usage of `ese774_frame`.
+This tutorial describes the basic v0.7.1 usage of `ese774_frame`.
 
 The primary configuration now uses fully automatic dispatch with `api_spec=None`. Pydantic request models and `ApiSpec`
 are optional and are used when an explicit HTTP/OpenAPI contract is required.
@@ -157,6 +157,10 @@ Properties still use normal attribute syntax with the asynchronous client.
 
 ## Generate client `.pyi` files
 
+Version 0.7.1 fixes a `TypeError` caused by evaluating `list[str]` when
+importing the generator. The generation steps are unchanged, and existing
+`.pyi` files remain usable.
+
 Automatic dispatch resolves methods at runtime, so generate client stubs from the device class for IDE completion.
 
 ```python
@@ -238,7 +242,7 @@ section for ordinary HTTP use.
 ### Combine delivery with the HTTP server
 
 The [README examples](https://github.com/ohara-lab-su/ese774_frame/blob/main/README.md)
-use `ese774_frame` 0.7.0 and `grpc_frame` 0.7.0. Both environments must support
+use `ese774_frame` 0.7.1 and `grpc_frame` 0.6.2. Both environments must support
 `from grpc_frame import LogServer, LogClient`. With adjacent source trees,
 prepare each project's dependencies and use `PYTHONPATH=src:../grpc_frame/src`
 in both terminals from the `ese774_frame` project root.

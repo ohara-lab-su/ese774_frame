@@ -7,6 +7,24 @@
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/ja/)
 [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/)
 
+## v0.7.1
+
+### クライアント用の型生成モジュールを読み込む際のエラーを修正
+
+- Python 3.7・3.8 では、クライアント用 `.pyi` 生成器の読み込み時に
+  `_signature_parameters()` の戻り値注釈 `list[str]` を評価すると
+  `TypeError` が発生するため、`typing.List[str]` に変更した。
+- 型変換アダプター、`DeviceProxy`、プロキシ用 `.pyi` 生成器で
+  `from __future__ import annotations` を削除した。
+  機器の登録方法、HTTP 通信、生成する型宣言の書式は変わらない。
+  この修正だけを理由に既存の `.pyi` を再生成する必要はない。
+- ログ配信例の `grpc_frame` の版を 0.7.0 から 0.6.2 に訂正した。
+  通常の HTTP 利用に追加の依存パッケージは不要。
+
+旧版 Python では、型変換アダプターに別の制約が残る。Python 3.7 では
+`typing.get_args` と `typing.get_origin` をインポートできず、3.8・3.9 では
+戻り値の型変換で `types.UnionType` を参照するとエラーになる。
+
 ## v0.7.0
 
 ### HTTP 操作を保ったまま、処理中のログを呼び出し元に届ける

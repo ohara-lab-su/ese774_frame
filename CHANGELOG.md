@@ -7,6 +7,25 @@
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/ese774_frame/en/)
 [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
+## v0.7.1
+
+### Fix an import error in the client stub generator
+
+- On Python 3.7 and 3.8, evaluating the `list[str]` return annotation of
+  `_signature_parameters()` raised a `TypeError` when importing the client
+  stub generator. The helper now uses `typing.List[str]`.
+- Removed `from __future__ import annotations` from the type adapter,
+  `DeviceProxy` module and proxy stub generator. Device registration, HTTP
+  communication and the generated declarations keep their existing formats.
+  This update alone does not require regenerating existing `.pyi` files.
+- Corrected the `grpc_frame` version in the log delivery example from 0.7.0
+  to 0.6.2. Ordinary HTTP use requires no additional dependencies.
+
+The type adapter still has limitations on older Python versions. Python 3.7
+lacks `typing.get_args` and `typing.get_origin`, which the adapter imports.
+On Python 3.8 and 3.9, return type conversion fails when it accesses
+`types.UnionType`.
+
 ## v0.7.0
 
 ### Deliver progress to the calling client while an HTTP operation runs

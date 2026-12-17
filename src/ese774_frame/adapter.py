@@ -18,7 +18,6 @@ FastAPI frame adapter.
 - pickle 系ヘルパーは互換のため残っているが、通常経路では使わない。
 """
 
-from __future__ import annotations
 from typing import Any, Dict, Tuple, Optional, get_args, get_origin, get_type_hints, Union
 from dataclasses import fields, is_dataclass
 import importlib

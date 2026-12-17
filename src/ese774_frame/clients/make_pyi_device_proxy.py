@@ -8,7 +8,6 @@ DeviceProxy の型付けに必要なのは最終的な sync/async client 型な�
 API の定義方法そのものはここでは分岐させない。
 """
 
-from __future__ import annotations
 
 from typing import Iterable, Optional
 
