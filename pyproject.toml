@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ese774-frame"
-version = "0.7.1"
+version = "0.7.2"
 description = "Expose Python devices over FastAPI and HTTP with synchronous and asynchronous proxies and optional per-client operation logs."
 authors = [
     { name = "Kengo NAKADA", email = "kengo.nakada@email.com" }
@@ -13,6 +13,8 @@ readme = "README.md"
 #requires-python = ">=3.10"  # 必要に応じて更新
 requires-python = ">=3.7"  # 必要に応じて更新
 dependencies = [
+    # modified by K.NAKADA (kengo.nakada@gmail.com,kengo.nakada@mat.shimane-u.ac.jp)
+    "importlib-metadata>=4.0; python_version < '3.8'",
     "xlogger-py",
     #
     "fastapi",
