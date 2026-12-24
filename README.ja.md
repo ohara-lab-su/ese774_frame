@@ -554,3 +554,4 @@ make_pyi_device_proxy(
 ## 作者
 
 - Kengo NAKADA
+- Koji OHARA (ohara@mat.shimane-u.ac.jp)
