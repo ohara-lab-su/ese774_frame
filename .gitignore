@@ -174,3 +174,4 @@ cython_debug/
 /docs/_build/html/.doctrees/tutorials/ese774_intro.doctree
 /docs/_build/html/tutorials/ese774_intro.html
 /docs/_build/html/_sources/tutorials/ese774_intro.md.txt
+/update_*.sh
