@@ -576,3 +576,4 @@ see [Tutorial](docs/en/tutorials/ese774_intro.md).
 ## Author
 
 - Kengo NAKADA
+- Koji OHARA (ohara@mat.shimane-u.ac.jp)
