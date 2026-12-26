@@ -89,12 +89,16 @@ The basic automatic configuration does not require Pydantic models, `ApiSpec`, o
 ```python
 #!/usr/bin/env python
 
+import logging
+
 from ese774_frame.api_server import FastApiServer
 
 from ctrl import SimpleCtrl
 from x_logger.x_logger import XLogger
 
 if __name__ == "__main__":
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     logger = XLogger(log_level="debug", logger_name="SimpleServer")
 
     server = FastApiServer(
